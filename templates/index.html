@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Speech ↔ Text Converter</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 text-gray-800 min-h-screen flex items-center justify-center p-6 font-sans">
+    <div class="flex flex-col md:flex-row bg-white rounded-xl shadow-lg w-full max-w-4xl overflow-hidden">
+        
+        <div class="w-full md:w-1/2 p-8 border-b md:border-b-0 md:border-r border-gray-200">
+            <h2 class="text-2xl font-bold text-gray-700 mb-6">Text to Speech</h2>
+            <form action="/text-to-speech" method="POST" id="tts-form">
+                <div class="mb-4">
+                    <label for="tts_text" class="block text-sm font-medium text-gray-600 mb-2">Enter Text:</label>
+                    <textarea name="tts_text" id="tts_text" rows="6" class="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-200 text-sm transition" required placeholder="Type the text you want to convert into speech..."></textarea>
+                </div>
+                <button type="submit" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 rounded-md transition duration-200 shadow-sm">
+                    Convert to Speech
+                </button>
+            </form>
+            <div class="mt-6">
+                <audio id="ttsAudio" controls class="w-full" style="display:none;"></audio>
+            </div>
+        </div>
+
+        <div class="w-full md:w-1/2 p-8">
+            <h2 class="text-2xl font-bold text-gray-700 mb-6">Speech to Text</h2>
+            
+            <div class="mb-6">
+                <h4 class="text-lg font-medium text-gray-600 mb-3">Upload an Audio File</h4>
+                <form action="/speech-to-text" method="post" enctype="multipart/form-data" class="flex flex-col sm:flex-row gap-4 items-center">
+                    <input type="file" name="stt_audio" class="flex-1 block w-full text-sm text-gray-500
+                        file:mr-4 file:py-2 file:px-4
+                        file:rounded-full file:border-0
+                        file:text-sm file:font-semibold
+                        file:bg-blue-50 file:text-blue-700
+                        hover:file:bg-blue-100 cursor-pointer"/>
+                    <button type="submit" class="bg-gray-700 hover:bg-gray-800 text-white font-medium py-2 px-6 rounded-md shadow-sm transition duration-200 text-sm">
+                        Convert to Text
+                    </button>
+                </form>
+            </div>
+
+            <div>
+                <h4 class="text-lg font-medium text-gray-600 mb-3">Or Record Live:</h4>
+                <div class="flex flex-col sm:flex-row gap-4">
+                    <button onclick="startRecording()" class="flex-1 bg-red-500 hover:bg-red-600 text-white font-medium py-2 px-4 rounded-md transition duration-200 shadow-sm text-sm">
+                        <span class="mr-2">🎤</span> Record
+                    </button>
+                    <button onclick="stopRecording()" class="flex-1 bg-gray-400 hover:bg-gray-500 text-white font-medium py-2 px-4 rounded-md transition duration-200 shadow-sm text-sm">
+                        <span class="mr-2">⏹️</span> Stop & Send
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // TTS Logic
+        const ttsForm = document.getElementById('tts-form');
+        const ttsAudio = document.getElementById('ttsAudio');
+
+        ttsForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const formData = new FormData(ttsForm);
+            
+            try {
+                const response = await fetch("/text-to-speech", {
+                    method: "POST",
+                    body: formData
+                });
+
+                if (response.ok) {
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    ttsAudio.src = url;
+                    ttsAudio.style.display = "block";
+                    ttsAudio.play();
+                } else {
+                    alert("Text to Speech conversion failed.");
+                }
+            } catch (error) {
+                console.error('Error during TTS conversion:', error);
+                alert("An error occurred. Please try again.");
+            }
+        };
+
+        // STT Live Recording Logic
+        let mediaRecorder;
+        let audioChunks = [];
+
+        async function startRecording() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                mediaRecorder.start();
+                audioChunks = []; // Clear previous chunks
+
+                mediaRecorder.ondataavailable = event => {
+                    if (event.data.size > 0) {
+                        audioChunks.push(event.data);
+                    }
+                };
+
+                mediaRecorder.onstop = async () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                    const formData = new FormData();
+                    formData.append('live_audio', audioBlob, 'recording.webm');
+                    
+                    try {
+                        const res = await fetch('/speech-to-text', {
+                            method: 'POST',
+                            body: formData
+                        });
+                        const result = await res.json();
+                        alert("Transcription: " + result.transcription);
+                    } catch (error) {
+                        console.error('Error during STT conversion:', error);
+                        alert("An error occurred during transcription. Please try again.");
+                    }
+                };
+                alert("Recording started... Speak now.");
+            } catch (error) {
+                console.error('Error accessing microphone:', error);
+                alert("Could not access microphone. Please check permissions.");
+            }
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+                alert("Recording stopped. Sending for transcription...");
+            } else {
+                alert("No active recording to stop.");
+            }
+        }
+    </script>
+</body>
+</html>
